@@ -258,6 +258,32 @@
                 <span class="q-ml-xs text-caption text-weight-bold">Gerenciar</span>
                 <q-tooltip>Ver e remover colaboradores em turno ativo</q-tooltip>
               </q-btn>
+
+              <!-- Botão Justificar (apenas sem_turno + canJustify) -->
+              <q-btn
+                v-if="team.status === 'sem_turno' && canJustify"
+                unelevated dense
+                :icon="justificativas[team.id] ? 'edit_note' : 'rate_review'"
+                :color="justificativas[team.id] ? 'teal-8' : 'orange-9'"
+                text-color="white"
+                size="xs" style="border-radius:6px; padding:2px 8px;"
+                @click.stop="openJustifyDialog(team)"
+              >
+                <span class="q-ml-xs text-caption text-weight-bold">
+                  {{ justificativas[team.id] ? 'Ver/Editar' : 'Justificar' }}
+                </span>
+                <q-tooltip>{{ justificativas[team.id] ? justificativas[team.id].motivo : 'Registrar motivo de não abertura' }}</q-tooltip>
+              </q-btn>
+
+              <!-- Badge de justificativa (leitura para não-autorizados) -->
+              <q-chip
+                v-else-if="team.status === 'sem_turno' && justificativas[team.id]"
+                dense size="sm" color="teal-9" text-color="white" icon="check_circle"
+                style="font-size:11px;"
+              >
+                Justificado
+                <q-tooltip>{{ justificativas[team.id].motivo }}</q-tooltip>
+              </q-chip>
             </div>
           </div>
         </div>
@@ -437,6 +463,42 @@
       </q-card>
     </q-dialog>
 
+    <!-- ── Dialog: Justificativa ─────────────────────────── -->
+    <q-dialog v-model="showJustifyDialog" persistent>
+      <q-card style="min-width:380px; max-width:460px; border-radius:16px;">
+        <q-card-section class="q-pb-sm">
+          <div class="text-h6 text-weight-bold flex items-center" style="gap:10px">
+            <q-icon name="rate_review" color="orange-7" />
+            <div>
+              <div>Justificativa — {{ justifyTeam?.prefixo }}</div>
+              <div class="text-caption text-grey-5 text-weight-regular">{{ justifyTeam?.nome }}</div>
+            </div>
+          </div>
+        </q-card-section>
+        <q-separator />
+        <q-card-section class="q-pt-md">
+          <q-input
+            v-model="justifyMotivo"
+            outlined autogrow
+            label="Motivo da não abertura de turno"
+            placeholder="Ex: equipe de sobreaviso, folga programada..."
+            maxlength="500"
+            counter
+            :hint="justificativas[justifyTeam?.id]?.created_by ? `Registrado por: ${justificativas[justifyTeam?.id].created_by}` : ''"
+          />
+        </q-card-section>
+        <q-card-actions align="right" class="q-pa-md q-gutter-sm">
+          <q-btn flat label="Cancelar" color="grey-5" v-close-popup />
+          <q-btn
+            unelevated color="orange-9" label="Salvar justificativa"
+            icon="save" :loading="savingJustify"
+            :disable="!justifyMotivo.trim()"
+            @click="saveJustificativa"
+          />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
+
     <!-- ── Dialog: Período do Gráfico por Processo ───────── -->
     <q-dialog v-model="showDonutPeriod">
       <q-card style="min-width:420px; border-radius:18px;">
@@ -495,12 +557,76 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useTeamsStore } from 'src/stores/teams'
+import { useAuthStore } from 'src/stores/auth'
 import { supabase } from 'src/services/supabase'
 import { hojeBrasilia, inicioDiaBrasilia, fimDiaBrasilia } from 'src/services/dateBR'
 import { useQuasar } from 'quasar'
 
 const teamsStore = useTeamsStore()
+const authStore  = useAuthStore()
 const $q = useQuasar()
+
+// ── Justificativas ────────────────────────────────────
+const JUSTIFY_EMAIL = 'marcus.vinicius@cgbengenharia.com.br'
+const canJustify = computed(() =>
+  authStore.isSuperAdmin || authStore.desktopUser?.email === JUSTIFY_EMAIL
+)
+
+const justificativas        = ref({})  // { [team_id]: { motivo, created_by } }
+const showJustifyDialog     = ref(false)
+const justifyTeam           = ref(null)
+const justifyMotivo         = ref('')
+const savingJustify         = ref(false)
+
+function openJustifyDialog (team) {
+  justifyTeam.value  = team
+  justifyMotivo.value = justificativas.value[team.id]?.motivo || ''
+  showJustifyDialog.value = true
+}
+
+async function saveJustificativa () {
+  if (!justifyMotivo.value.trim()) return
+  savingJustify.value = true
+  const date  = filterDate.value || todayStr()
+  const email = authStore.desktopUser?.email || ''
+  try {
+    const { error } = await supabase.from('turnos_justificativas').upsert(
+      {
+        team_id:    justifyTeam.value.id,
+        data:       date,
+        motivo:     justifyMotivo.value.trim(),
+        created_by: email
+      },
+      { onConflict: 'team_id,data' }
+    )
+    if (error) throw error
+    justificativas.value = {
+      ...justificativas.value,
+      [justifyTeam.value.id]: { motivo: justifyMotivo.value.trim(), created_by: email }
+    }
+    showJustifyDialog.value = false
+    $q.notify({ type: 'positive', message: 'Justificativa registrada.' })
+  } catch (e) {
+    $q.notify({ type: 'negative', message: 'Erro ao salvar: ' + e.message })
+  } finally {
+    savingJustify.value = false
+  }
+}
+
+async function loadJustificativas (date) {
+  try {
+    const { data, error } = await supabase
+      .from('turnos_justificativas')
+      .select('team_id, motivo, created_by')
+      .eq('data', date)
+    if (error) throw error
+    const map = {}
+    for (const row of (data || [])) map[row.team_id] = { motivo: row.motivo, created_by: row.created_by }
+    justificativas.value = map
+  } catch {
+    justificativas.value = {}
+  }
+}
 
 const loading        = ref(false)
 const activeSessions = ref([])
@@ -1516,6 +1642,7 @@ async function load () {
 
     activeSessions.value = sess
     servicesDay.value    = svc
+    await loadJustificativas(date)
   } catch (e) {
     $q.notify({ type: 'negative', message: 'Erro ao carregar turnos: ' + e.message })
   } finally {
