@@ -52,7 +52,8 @@
           <div>Nenhuma evidência registrada hoje</div>
         </div>
 
-        <table v-else class="ev-table">
+        <div v-else class="ev-table-wrap">
+        <table class="ev-table">
           <thead>
             <tr>
               <th class="center">Equipe</th>
@@ -79,6 +80,7 @@
             </tr>
           </tbody>
         </table>
+        </div>
       </div>
 
       <!-- Equipes ativas -->
@@ -93,7 +95,8 @@
           <div>Nenhuma equipe cadastrada</div>
         </div>
 
-        <div v-else class="team-list">
+        <div v-else class="team-list-wrap">
+        <div class="team-list">
           <div v-for="team in activeTeams" :key="team.id" class="team-row">
             <div class="team-avatar" :style="`background: ${strColor(team.prefixo)}`">
               {{ team.prefixo?.charAt(0) }}
@@ -104,6 +107,7 @@
             </div>
             <div class="team-badge">{{ team.servicos_hoje || 0 }} svc</div>
           </div>
+        </div>
         </div>
       </div>
 
@@ -516,11 +520,36 @@ function strColor (str = '') {
 }
 .empty-icon { color: var(--border); }
 
+/* ── Scroll wrappers ────────────────────────────────────── */
+.ev-table-wrap {
+  max-height: 340px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+.ev-table-wrap::-webkit-scrollbar { width: 5px; }
+.ev-table-wrap::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+.team-list-wrap {
+  max-height: 340px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+.team-list-wrap::-webkit-scrollbar { width: 5px; }
+.team-list-wrap::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
 /* ── Evidências table ───────────────────────────────────── */
 .ev-table {
   width: 100%;
   border-collapse: collapse;
   font-size: 0.83rem;
+}
+.ev-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--card);
 }
 .ev-table th {
   text-align: left;
