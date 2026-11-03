@@ -42,8 +42,8 @@
         outlined dense clearable bg-color="surface" style="min-width:160px;" />
       <q-select v-model="filterGerencia" :options="gerentesList" label="Gerência"
         outlined dense clearable bg-color="surface" style="min-width:160px;" />
-      <q-input v-model="search" outlined dense placeholder="Prefixo, equipe ou colaborador..."
-        clearable bg-color="surface" style="min-width:220px;">
+      <q-input v-model="search" outlined dense placeholder="Buscar equipe..."
+        clearable bg-color="surface" style="min-width:180px;">
         <template #prepend><q-icon name="search" /></template>
       </q-input>
     </div>
@@ -53,8 +53,8 @@
       <q-input
         v-model="sessionSearch"
         outlined dense clearable bg-color="surface"
-        placeholder="Buscar colaborador em sessão ativa..."
-        style="max-width:340px;"
+        placeholder="Colaborador em sessão ativa..."
+        style="max-width:280px;"
         @keyup.enter="searchActiveSessions"
       >
         <template #prepend><q-icon name="manage_search" /></template>
