@@ -837,6 +837,9 @@ const sessionsQuery = () =>
     .select('id, team_id, prefixo, colaborador, data')
     .order('prefixo').order('id')
 
+// Sessões esquecidas abertas de dias anteriores não contam como "Em campo"
+const sessionsOfDay = (date) => () => sessionsQuery().eq('data', date)
+
 const servicesQuery = (start, end) => () =>
   supabase.from('services')
     .select('team_id, activity_name, colaboradores, created_at')
@@ -862,7 +865,7 @@ async function loadShareData () {
       const start = inicioDiaBrasilia(from)
       const end   = fimDiaBrasilia(from)
       const [sess, svc] = await Promise.all([
-        fetchAllRows(sessionsQuery),
+        fetchAllRows(sessionsOfDay(from)),
         fetchAllRows(servicesQuery(start, end))
       ])
       shareActiveSessions.value = sess
@@ -1726,7 +1729,7 @@ async function load () {
     const end   = fimDiaBrasilia(date)
 
     const [sess, svc] = await Promise.all([
-      fetchAllRows(sessionsQuery),
+      fetchAllRows(sessionsOfDay(date)),
       fetchAllRows(servicesQuery(start, end))
     ])
 
