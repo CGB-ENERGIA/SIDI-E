@@ -2227,10 +2227,10 @@ onUnmounted(() => {
 
 .rank-pos  { font-weight: 700; color: var(--muted-fg); width: 32px; }
 .rank-date { font-weight: 600; }
-.rank-num  { text-align: center; font-variant-numeric: tabular-nums; }
-.rank-pct  { font-weight: 700; text-align: right; font-size: 0.95rem; min-width: 52px; }
-.th-center { text-align: center; }
-.th-right  { text-align: right; }
+.rank-num  { text-align: center; font-variant-numeric: tabular-nums; width: 90px; }
+.rank-pct  { font-weight: 700; text-align: right; font-size: 0.95rem; width: 60px; }
+.ranking-table th.th-center { text-align: center; width: 90px; }
+.ranking-table th.th-right  { text-align: right;  width: 60px; }
 .muted     { color: var(--muted-fg); }
 
 .rank-bar-wrap {
