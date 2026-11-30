@@ -128,6 +128,16 @@
           <div class="kpi-label">Não abriram turno</div>
         </div>
       </div>
+
+      <!-- Em campo sem atividade -->
+      <div class="kpi-card" :class="{ 'kpi-card--active': statusFilter === 'sem_atividade' }"
+        @click="statusFilter = statusFilter === 'sem_atividade' ? null : 'sem_atividade'">
+        <div class="kpi-icon kpi-icon--orange"><q-icon name="hourglass_empty" size="22px" /></div>
+        <div class="kpi-body">
+          <div class="kpi-value" style="color:#f97316;">{{ countSemAtividade }}</div>
+          <div class="kpi-label">Em campo sem atividade</div>
+        </div>
+      </div>
     </div>
 
     <!-- Lista de equipes -->
@@ -1029,6 +1039,7 @@ const filteredTeams = computed(() => {
   return allTeamsEnriched.value.filter(t => {
     if (statusFilter.value === 'abriu' && t.status === 'sem_turno') return false
     if (statusFilter.value === 'sem_turno' && t.status !== 'sem_turno') return false
+    if (statusFilter.value === 'sem_atividade' && !(t.status === 'em_turno' && t.servicosCount === 0)) return false
     if (filterBase.value && t.base !== filterBase.value) return false
     if (filterProcesso.value && t.processo !== filterProcesso.value) return false
     if (filterSupervisor.value && t.supervisor !== filterSupervisor.value) return false
@@ -1043,12 +1054,13 @@ const filteredTeams = computed(() => {
 })
 
 // ── KPI counts ────────────────────────────────────────
-const totalEquipes   = computed(() => filteredTeams.value.length)
-const countEmTurno   = computed(() => filteredTeams.value.filter(t => t.status === 'em_turno').length)
-const countEncerrado = computed(() => filteredTeams.value.filter(t => t.status === 'encerrado').length)
-const countSemTurno  = computed(() => filteredTeams.value.filter(t => t.status === 'sem_turno').length)
-const countAbriu     = computed(() => countEmTurno.value + countEncerrado.value)
-const taxaAbertura   = computed(() => totalEquipes.value ? Math.round(countAbriu.value / totalEquipes.value * 100) : 0)
+const totalEquipes    = computed(() => filteredTeams.value.length)
+const countEmTurno    = computed(() => filteredTeams.value.filter(t => t.status === 'em_turno').length)
+const countEncerrado  = computed(() => filteredTeams.value.filter(t => t.status === 'encerrado').length)
+const countSemTurno   = computed(() => filteredTeams.value.filter(t => t.status === 'sem_turno').length)
+const countAbriu      = computed(() => countEmTurno.value + countEncerrado.value)
+const taxaAbertura    = computed(() => totalEquipes.value ? Math.round(countAbriu.value / totalEquipes.value * 100) : 0)
+const countSemAtividade = computed(() => filteredTeams.value.filter(t => t.status === 'em_turno' && t.servicosCount === 0).length)
 
 // ── Agrupamento Gerência → Coordenador ───────────────
 const groupedTeams = computed(() => {
@@ -1842,7 +1854,7 @@ onUnmounted(() => {
 /* ── KPI cards ──────────────────────────────────────── */
 .kpi-row {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 14px;
 }
 
@@ -1877,6 +1889,7 @@ onUnmounted(() => {
 .kpi-icon--teal    { background: rgba(20,184,166,0.18); color: #14b8a6; }
 .kpi-icon--amber   { background: rgba(245,158,11,0.18); color: #f59e0b; }
 .kpi-icon--red     { background: rgba(239,68,68,0.18);  color: #ef4444; }
+.kpi-icon--orange  { background: rgba(249,115,22,0.18); color: #f97316; }
 
 .kpi-value {
   font-size: 1.85rem;
