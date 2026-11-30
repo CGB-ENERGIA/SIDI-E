@@ -11,6 +11,8 @@
         <q-chip v-if="isToday" color="positive" text-color="white" icon="wifi_tethering" dense>
           Tempo real
         </q-chip>
+        <q-btn outline dense icon="bar_chart" label="Ranking por Dia" color="teal"
+          @click="openRanking" style="border-radius:8px;" />
         <q-btn unelevated icon="share" label="Compartilhar" color="primary"
           @click="showShare = true" style="border-radius:8px;" />
         <q-btn outline dense icon="refresh" label="Atualizar" color="grey-7"
@@ -459,6 +461,80 @@
             :loading="generating" @click="showDonutPeriod = true" />
           <q-btn unelevated color="primary" icon="download" label="Baixar Imagem"
             :loading="generating" @click="downloadImage" />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
+
+    <!-- ── Dialog: Ranking por Dia ──────────────────────── -->
+    <q-dialog v-model="showRanking" full-width>
+      <q-card style="max-width:720px; border-radius:18px;">
+        <q-card-section class="q-pb-sm">
+          <div class="text-h6 text-weight-bold flex items-center q-gutter-sm">
+            <q-icon name="bar_chart" color="teal" />
+            <span>Ranking por Dia</span>
+          </div>
+          <div class="text-caption text-grey-5 q-mt-xs">Dias ordenados pela taxa de abertura de turno</div>
+        </q-card-section>
+        <q-separator />
+
+        <q-card-section class="q-pt-md q-pb-sm">
+          <div class="row q-gutter-sm items-center">
+            <q-input v-model="rankingFrom" type="date" label="De" outlined dense bg-color="surface" style="width:160px;" />
+            <q-input v-model="rankingTo"   type="date" label="Até" outlined dense bg-color="surface" style="width:160px;" />
+            <q-btn unelevated color="teal" label="Buscar" icon="search"
+              :loading="rankingLoading" @click="loadRanking" style="border-radius:8px;" />
+            <q-space />
+            <q-btn-toggle
+              v-model="rankingOrder" dense unelevated
+              :options="[{label:'Piores primeiro', value:'asc'},{label:'Melhores primeiro', value:'desc'}]"
+              color="grey-8" text-color="white" toggle-color="teal"
+              style="font-size:11px;"
+              @update:model-value="sortRanking"
+            />
+          </div>
+        </q-card-section>
+
+        <q-card-section class="q-pt-sm" style="max-height:60vh; overflow-y:auto;">
+          <div v-if="rankingLoading" class="flex flex-center q-py-xl">
+            <q-spinner-dots color="teal" size="36px" />
+          </div>
+          <div v-else-if="!rankingRows.length" class="text-grey-5 text-center q-py-xl">
+            Nenhum dado encontrado para o período.
+          </div>
+          <table v-else class="ranking-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Data</th>
+                <th>Abriram</th>
+                <th>Total</th>
+                <th style="width:200px;">Taxa</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(row, i) in rankingRows" :key="row.data"
+                :class="row.pct < 50 ? 'row-danger' : row.pct < 80 ? 'row-warn' : 'row-ok'">
+                <td class="rank-pos">{{ i + 1 }}</td>
+                <td class="rank-date">{{ formatDateBR(row.data) }}</td>
+                <td class="rank-num">{{ row.abriram }}</td>
+                <td class="rank-num muted">{{ row.total }}</td>
+                <td>
+                  <div class="rank-bar-wrap">
+                    <div class="rank-bar-fill" :style="`width:${row.pct}%; background:${row.pct < 50 ? '#ef4444' : row.pct < 80 ? '#f59e0b' : '#22c55e'}`" />
+                  </div>
+                </td>
+                <td class="rank-pct" :style="`color:${row.pct < 50 ? '#ef4444' : row.pct < 80 ? '#f59e0b' : '#22c55e'}`">
+                  {{ row.pct }}%
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </q-card-section>
+
+        <q-separator />
+        <q-card-actions align="right" class="q-pa-md">
+          <q-btn flat label="Fechar" v-close-popup />
         </q-card-actions>
       </q-card>
     </q-dialog>
@@ -1650,6 +1726,74 @@ async function load () {
   }
 }
 
+// ── Ranking por Dia ───────────────────────────────────
+const showRanking   = ref(false)
+const rankingFrom   = ref('')
+const rankingTo     = ref('')
+const rankingLoading = ref(false)
+const rankingRows   = ref([])
+const rankingOrder  = ref('asc')
+
+function openRanking () {
+  // padrão: últimos 30 dias
+  const to   = new Date()
+  const from = new Date(); from.setDate(from.getDate() - 29)
+  rankingTo.value   = to.toISOString().slice(0, 10)
+  rankingFrom.value = from.toISOString().slice(0, 10)
+  showRanking.value = true
+  loadRanking()
+}
+
+async function loadRanking () {
+  if (!rankingFrom.value || !rankingTo.value) return
+  rankingLoading.value = true
+  rankingRows.value    = []
+  try {
+    const start = inicioDiaBrasilia(rankingFrom.value)
+    const end   = fimDiaBrasilia(rankingTo.value)
+
+    const { data, error } = await supabase
+      .from('services')
+      .select('data, team_id')
+      .gte('created_at', start)
+      .lte('created_at', end)
+    if (error) throw error
+
+    // Agrupa por data → set de team_ids
+    const byDay = {}
+    for (const row of (data || [])) {
+      const d = row.data || row.created_at?.slice(0, 10)
+      if (!d) continue
+      if (!byDay[d]) byDay[d] = new Set()
+      if (row.team_id) byDay[d].add(row.team_id)
+    }
+
+    // Preenche todos os dias do intervalo (inclusive os com 0)
+    const total = activeTeams.value.length || 1
+    const rows  = []
+    const cur   = new Date(rankingFrom.value)
+    const toD   = new Date(rankingTo.value)
+    while (cur <= toD) {
+      const iso = cur.toISOString().slice(0, 10)
+      const abriram = byDay[iso] ? byDay[iso].size : 0
+      rows.push({ data: iso, abriram, total, pct: Math.round(abriram / total * 100) })
+      cur.setDate(cur.getDate() + 1)
+    }
+
+    rankingRows.value = rows.sort((a, b) => rankingOrder.value === 'asc' ? a.pct - b.pct : b.pct - a.pct)
+  } catch (e) {
+    $q.notify({ type: 'negative', message: 'Erro: ' + e.message })
+  } finally {
+    rankingLoading.value = false
+  }
+}
+
+function sortRanking () {
+  rankingRows.value = [...rankingRows.value].sort((a, b) =>
+    rankingOrder.value === 'asc' ? a.pct - b.pct : b.pct - a.pct
+  )
+}
+
 function formatTime (iso) {
   if (!iso) return null
   return new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
@@ -2030,5 +2174,38 @@ onUnmounted(() => {
 @media (max-width: 600px) {
   .kpi-row { grid-template-columns: 1fr; }
   .team-time, .team-count { display: none; }
+}
+
+/* ── Ranking por Dia ─────────────────────────────────── */
+.ranking-table {
+  width: 100%; border-collapse: collapse; font-size: 0.84rem;
+}
+.ranking-table th {
+  text-align: left; font-size: 0.68rem; font-weight: 700;
+  letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--muted-fg); padding: 0 10px 10px; border-bottom: 1px solid var(--border);
+}
+.ranking-table td {
+  padding: 10px; border-bottom: 1px solid color-mix(in oklab, var(--border) 50%, transparent);
+  color: var(--fg);
+}
+.ranking-table tr:last-child td { border-bottom: none; }
+.ranking-table tr.row-danger { background: rgba(239,68,68,0.04); }
+.ranking-table tr.row-warn   { background: rgba(245,158,11,0.04); }
+.ranking-table tr.row-ok     { background: rgba(34,197,94,0.04); }
+
+.rank-pos  { font-weight: 700; color: var(--muted-fg); width: 32px; }
+.rank-date { font-weight: 600; }
+.rank-num  { text-align: center; font-variant-numeric: tabular-nums; }
+.rank-pct  { font-weight: 700; text-align: right; font-size: 0.95rem; min-width: 52px; }
+.muted     { color: var(--muted-fg); }
+
+.rank-bar-wrap {
+  height: 8px; border-radius: 4px;
+  background: color-mix(in oklab, var(--border) 60%, transparent);
+  overflow: hidden;
+}
+.rank-bar-fill {
+  height: 100%; border-radius: 4px; transition: width 0.3s;
 }
 </style>
