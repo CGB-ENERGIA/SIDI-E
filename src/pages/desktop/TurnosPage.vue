@@ -1767,44 +1767,35 @@ async function loadRanking () {
     const start = inicioDiaBrasilia(rankingFrom.value)
     const end   = fimDiaBrasilia(rankingTo.value)
 
-    // Busca serviços registrados no período e sessões ativas em paralelo
-    const [svcRes, sessRes] = await Promise.all([
-      supabase.from('services').select('data, team_id').gte('created_at', start).lte('created_at', end),
-      supabase.from('active_sessions').select('team_id, data')
+    const [svc, sess] = await Promise.all([
+      fetchAllRows(servicesQuery(start, end)),
+      fetchAllRows(sessionsQuery)
     ])
-    if (svcRes.error) throw svcRes.error
 
-    // Agrupa por data → set de team_ids (serviços já encerrados)
+    const activeIds = new Set(activeTeams.value.map(t => t.id))
     const byDay = {}
-    for (const row of (svcRes.data || [])) {
-      const d = row.data || row.created_at?.slice(0, 10)
-      if (!d) continue
-      if (!byDay[d]) byDay[d] = new Set()
-      if (row.team_id) byDay[d].add(row.team_id)
+    const add = (d, tid) => {
+      if (!d || !activeIds.has(tid)) return
+      ;(byDay[d] ??= new Set()).add(tid)
+    }
+    // Mesmo critério do painel: dia do created_at no fuso de Brasília (UTC-3)
+    for (const row of svc) add(new Date(new Date(row.created_at).getTime() - 3 * 3600e3).toISOString().slice(0, 10), row.team_id)
+    for (const s of sess) {
+      if (s.data >= rankingFrom.value && s.data <= rankingTo.value) add(s.data, s.team_id)
     }
 
-    // Inclui sessões ativas (times em campo que ainda não encerraram)
-    // active_sessions só tem dados do dia atual na prática
-    for (const sess of (sessRes.data || [])) {
-      const d = sess.data
-      if (!d || d < rankingFrom.value || d > rankingTo.value) continue
-      if (!byDay[d]) byDay[d] = new Set()
-      if (sess.team_id) byDay[d].add(sess.team_id)
-    }
-
-    // Preenche todos os dias do intervalo (inclusive os com 0)
     const total = activeTeams.value.length || 1
     const rows  = []
-    const cur   = new Date(rankingFrom.value)
-    const toD   = new Date(rankingTo.value)
+    const cur   = new Date(rankingFrom.value + 'T12:00:00Z')
+    const toD   = new Date(rankingTo.value + 'T12:00:00Z')
     while (cur <= toD) {
-      const dow = cur.getDay() // 0=dom, 6=sab
+      const dow = cur.getUTCDay()
       if (!rankingUteis.value || (dow !== 0 && dow !== 6)) {
         const iso = cur.toISOString().slice(0, 10)
         const abriram = byDay[iso] ? byDay[iso].size : 0
         rows.push({ data: iso, abriram, total, pct: Math.round(abriram / total * 100) })
       }
-      cur.setDate(cur.getDate() + 1)
+      cur.setUTCDate(cur.getUTCDate() + 1)
     }
 
     rankingRows.value = sortByOrder(rows)
