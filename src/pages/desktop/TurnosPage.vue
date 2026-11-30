@@ -498,7 +498,7 @@
             <q-space />
             <q-btn-toggle
               v-model="rankingOrder" dense unelevated
-              :options="[{label:'Piores primeiro', value:'asc'},{label:'Melhores primeiro', value:'desc'}]"
+              :options="[{label:'Piores primeiro', value:'asc'},{label:'Melhores primeiro', value:'desc'},{label:'Por data', value:'data'}]"
               color="grey-8" text-color="white" toggle-color="teal"
               style="font-size:11px;"
               @update:model-value="sortRanking"
@@ -518,10 +518,10 @@
               <tr>
                 <th>#</th>
                 <th>Data</th>
-                <th>Abriram</th>
-                <th>Total</th>
+                <th class="th-center">Abriram</th>
+                <th class="th-center">Total</th>
                 <th style="width:200px;">Taxa</th>
-                <th></th>
+                <th class="th-right">%</th>
               </tr>
             </thead>
             <tbody>
@@ -1807,7 +1807,7 @@ async function loadRanking () {
       cur.setDate(cur.getDate() + 1)
     }
 
-    rankingRows.value = rows.sort((a, b) => rankingOrder.value === 'asc' ? a.pct - b.pct : b.pct - a.pct)
+    rankingRows.value = sortByOrder(rows)
   } catch (e) {
     $q.notify({ type: 'negative', message: 'Erro: ' + e.message })
   } finally {
@@ -1815,10 +1815,13 @@ async function loadRanking () {
   }
 }
 
+function sortByOrder (rows) {
+  if (rankingOrder.value === 'data') return [...rows].sort((a, b) => a.data.localeCompare(b.data))
+  return [...rows].sort((a, b) => rankingOrder.value === 'asc' ? a.pct - b.pct : b.pct - a.pct)
+}
+
 function sortRanking () {
-  rankingRows.value = [...rankingRows.value].sort((a, b) =>
-    rankingOrder.value === 'asc' ? a.pct - b.pct : b.pct - a.pct
-  )
+  rankingRows.value = sortByOrder(rankingRows.value)
 }
 
 function formatTime (iso) {
@@ -2226,6 +2229,8 @@ onUnmounted(() => {
 .rank-date { font-weight: 600; }
 .rank-num  { text-align: center; font-variant-numeric: tabular-nums; }
 .rank-pct  { font-weight: 700; text-align: right; font-size: 0.95rem; min-width: 52px; }
+.th-center { text-align: center; }
+.th-right  { text-align: right; }
 .muted     { color: var(--muted-fg); }
 
 .rank-bar-wrap {
