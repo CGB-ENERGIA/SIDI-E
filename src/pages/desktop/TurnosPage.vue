@@ -1752,20 +1752,29 @@ async function loadRanking () {
     const start = inicioDiaBrasilia(rankingFrom.value)
     const end   = fimDiaBrasilia(rankingTo.value)
 
-    const { data, error } = await supabase
-      .from('services')
-      .select('data, team_id')
-      .gte('created_at', start)
-      .lte('created_at', end)
-    if (error) throw error
+    // Busca serviços registrados no período e sessões ativas em paralelo
+    const [svcRes, sessRes] = await Promise.all([
+      supabase.from('services').select('data, team_id').gte('created_at', start).lte('created_at', end),
+      supabase.from('active_sessions').select('team_id, data')
+    ])
+    if (svcRes.error) throw svcRes.error
 
-    // Agrupa por data → set de team_ids
+    // Agrupa por data → set de team_ids (serviços já encerrados)
     const byDay = {}
-    for (const row of (data || [])) {
+    for (const row of (svcRes.data || [])) {
       const d = row.data || row.created_at?.slice(0, 10)
       if (!d) continue
       if (!byDay[d]) byDay[d] = new Set()
       if (row.team_id) byDay[d].add(row.team_id)
+    }
+
+    // Inclui sessões ativas (times em campo que ainda não encerraram)
+    // active_sessions só tem dados do dia atual na prática
+    for (const sess of (sessRes.data || [])) {
+      const d = sess.data
+      if (!d || d < rankingFrom.value || d > rankingTo.value) continue
+      if (!byDay[d]) byDay[d] = new Set()
+      if (sess.team_id) byDay[d].add(sess.team_id)
     }
 
     // Preenche todos os dias do intervalo (inclusive os com 0)
