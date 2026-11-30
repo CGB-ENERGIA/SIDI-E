@@ -39,7 +39,7 @@
           <input
             v-model="search"
             class="search-input"
-            placeholder="Buscar por prefixo, nome, supervisor ou responsável…"
+            placeholder="Buscar equipe…"
           />
         </div>
 
@@ -675,7 +675,7 @@ async function applyImport () {
 .search-wrap {
   display: flex; align-items: center; gap: 8px;
   background: var(--card); border: 1px solid var(--border);
-  border-radius: 8px; padding: 8px 14px; flex: 1; min-width: 220px;
+  border-radius: 8px; padding: 8px 14px; flex: 1 1 160px; min-width: 0;
   transition: border-color 0.18s;
 }
 .search-wrap:focus-within { border-color: color-mix(in oklab, var(--primary) 50%, var(--border)); }
@@ -689,7 +689,7 @@ async function applyImport () {
   background: var(--card); border: 1px solid var(--border); border-radius: 8px;
   color: var(--muted-fg); font-family: 'Manrope', sans-serif; font-size: 0.82rem;
   padding: 8px 12px; cursor: pointer; outline: none; color-scheme: dark;
-  transition: border-color 0.18s;
+  transition: border-color 0.18s; flex: 0 1 auto; min-width: 0;
 }
 .filter-select:focus { border-color: color-mix(in oklab, var(--primary) 50%, var(--border)); }
 
