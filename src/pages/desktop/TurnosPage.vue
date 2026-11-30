@@ -483,7 +483,7 @@
             <q-icon name="bar_chart" color="teal" />
             <span>Ranking por Dia</span>
           </div>
-          <div class="text-caption text-grey-5 q-mt-xs">Dias ordenados pela taxa de abertura de turno</div>
+          <div class="text-caption text-grey-5 q-mt-xs">Compare, dia a dia, quantas equipes abriram turno e quantas registraram serviço</div>
         </q-card-section>
         <q-separator />
 
@@ -506,22 +506,33 @@
           </div>
         </q-card-section>
 
-        <q-card-section class="q-pt-sm" style="max-height:60vh; overflow-y:auto;">
+        <q-card-section class="q-pt-sm" style="max-height:60vh; overflow:auto;">
           <div v-if="rankingLoading" class="flex flex-center q-py-xl">
             <q-spinner-dots color="teal" size="36px" />
           </div>
           <div v-else-if="!rankingRows.length" class="text-grey-5 text-center q-py-xl">
             Nenhum dado encontrado para o período.
           </div>
-          <table v-else class="ranking-table">
+          <template v-else>
+          <div class="rank-legend">
+            <span><i class="rank-legend__swatch rank-legend__swatch--open" /> Abriram turno</span>
+            <span><i class="rank-legend__swatch rank-legend__swatch--svc" /> Registraram serviço</span>
+            <span v-if="rankingLogStart" class="muted">
+              "Sem atividade" disponível a partir de {{ formatDateBR(rankingLogStart) }}
+            </span>
+          </div>
+          <table class="ranking-table">
             <thead>
               <tr>
                 <th>#</th>
                 <th>Data</th>
                 <th class="th-center">Abriram</th>
+                <th class="th-center">Com serviço</th>
+                <th class="th-center">Sem atividade</th>
                 <th class="th-center">Total</th>
-                <th style="width:200px;">Taxa</th>
-                <th class="th-right">%</th>
+                <th style="width:180px;">Abertura × Serviço</th>
+                <th class="th-right">% Abert.</th>
+                <th class="th-right">% Serv.</th>
               </tr>
             </thead>
             <tbody>
@@ -530,18 +541,23 @@
                 <td class="rank-pos">{{ i + 1 }}</td>
                 <td class="rank-date">{{ formatDateBR(row.data) }}</td>
                 <td class="rank-num">{{ row.abriram }}</td>
+                <td class="rank-num">{{ row.comServico }}</td>
+                <td class="rank-num" :class="{ 'rank-idle': row.semAtividade > 0, muted: row.semAtividade == null }">
+                  {{ row.semAtividade == null ? '—' : row.semAtividade }}
+                </td>
                 <td class="rank-num muted">{{ row.total }}</td>
                 <td>
                   <div class="rank-bar-wrap">
-                    <div class="rank-bar-fill" :style="`width:${row.pct}%; background:${row.pct < 50 ? '#ef4444' : row.pct < 80 ? '#f59e0b' : '#22c55e'}`" />
+                    <div class="rank-bar-fill rank-bar-fill--open" :style="`width:${row.pct}%; background:${rankColor(row.pct)}`" />
+                    <div class="rank-bar-fill rank-bar-fill--svc" :style="`width:${row.pctServ}%; background:${rankColor(row.pct)}`" />
                   </div>
                 </td>
-                <td class="rank-pct" :style="`color:${row.pct < 50 ? '#ef4444' : row.pct < 80 ? '#f59e0b' : '#22c55e'}`">
-                  {{ row.pct }}%
-                </td>
+                <td class="rank-pct" :style="`color:${rankColor(row.pct)}`">{{ row.pct }}%</td>
+                <td class="rank-pct muted">{{ row.pctServ }}%</td>
               </tr>
             </tbody>
           </table>
+          </template>
         </q-card-section>
 
         <q-separator />
@@ -1751,6 +1767,9 @@ const rankingLoading = ref(false)
 const rankingRows    = ref([])
 const rankingOrder   = ref('asc')
 const rankingUteis   = ref(true)
+const rankingLogStart = ref(null)
+
+const rankColor = pct => pct < 50 ? '#ef4444' : pct < 80 ? '#f59e0b' : '#22c55e'
 
 function openRanking () {
   // padrão: últimos 30 dias
@@ -1770,24 +1789,35 @@ async function loadRanking () {
     const start = inicioDiaBrasilia(rankingFrom.value)
     const end   = fimDiaBrasilia(rankingTo.value)
 
-    const [svc, sess] = await Promise.all([
+    const [svc, sess, log, firstLog] = await Promise.all([
       fetchAllRows(servicesQuery(start, end)),
-      fetchAllRows(sessionsQuery)
+      fetchAllRows(sessionsQuery),
+      fetchAllRows(() => supabase.from('turnos_aberturas').select('team_id, data')
+        .gte('data', rankingFrom.value).lte('data', rankingTo.value).order('data').order('team_id')),
+      supabase.from('turnos_aberturas').select('data').order('data').limit(1)
     ])
+    if (firstLog.error) throw firstLog.error
+    rankingLogStart.value = firstLog.data?.[0]?.data || null
 
     const activeIds = new Set(activeTeams.value.map(t => t.id))
-    const byDay = {}
-    const add = (d, tid) => {
+    const opened = {}, served = {}
+    const add = (map, d, tid) => {
       if (!d || !activeIds.has(tid)) return
-      ;(byDay[d] ??= new Set()).add(tid)
+      ;(map[d] ??= new Set()).add(tid)
     }
     // Mesmo critério do painel: dia do created_at no fuso de Brasília (UTC-3)
-    for (const row of svc) add(new Date(new Date(row.created_at).getTime() - 3 * 3600e3).toISOString().slice(0, 10), row.team_id)
+    for (const row of svc) {
+      const d = new Date(new Date(row.created_at).getTime() - 3 * 3600e3).toISOString().slice(0, 10)
+      add(served, d, row.team_id)
+      add(opened, d, row.team_id)
+    }
+    for (const r of log) add(opened, r.data, r.team_id)
     for (const s of sess) {
-      if (s.data >= rankingFrom.value && s.data <= rankingTo.value) add(s.data, s.team_id)
+      if (s.data >= rankingFrom.value && s.data <= rankingTo.value) add(opened, s.data, s.team_id)
     }
 
     const total = activeTeams.value.length || 1
+    const pctOf = n => Math.round(n / total * 100)
     const rows  = []
     const cur   = new Date(rankingFrom.value + 'T12:00:00Z')
     const toD   = new Date(rankingTo.value + 'T12:00:00Z')
@@ -1795,8 +1825,15 @@ async function loadRanking () {
       const dow = cur.getUTCDay()
       if (!rankingUteis.value || (dow !== 0 && dow !== 6)) {
         const iso = cur.toISOString().slice(0, 10)
-        const abriram = byDay[iso] ? byDay[iso].size : 0
-        rows.push({ data: iso, abriram, total, pct: Math.round(abriram / total * 100) })
+        const abriram    = opened[iso]?.size || 0
+        const comServico = served[iso]?.size || 0
+        // Antes do histórico de aberturas existir, abrir sem registrar serviço não deixava rastro
+        const temHistorico = rankingLogStart.value && iso >= rankingLogStart.value
+        rows.push({
+          data: iso, abriram, comServico, total,
+          semAtividade: temHistorico ? abriram - comServico : null,
+          pct: pctOf(abriram), pctServ: pctOf(comServico)
+        })
       }
       cur.setUTCDate(cur.getUTCDate() + 1)
     }
@@ -2228,11 +2265,22 @@ onUnmounted(() => {
 .muted     { color: var(--muted-fg); }
 
 .rank-bar-wrap {
-  height: 8px; border-radius: 4px;
+  position: relative; height: 8px; border-radius: 4px;
   background: color-mix(in oklab, var(--border) 60%, transparent);
   overflow: hidden;
 }
 .rank-bar-fill {
+  position: absolute; inset: 0 auto 0 0;
   height: 100%; border-radius: 4px; transition: width 0.3s;
 }
+.rank-bar-fill--open { opacity: 0.35; }
+.rank-idle { color: #f97316; font-weight: 700; }
+
+.rank-legend {
+  display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center;
+  font-size: 0.75rem; color: var(--muted-fg); margin-bottom: 10px;
+}
+.rank-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.rank-legend__swatch { display: inline-block; width: 18px; height: 8px; border-radius: 4px; background: #f59e0b; }
+.rank-legend__swatch--open { opacity: 0.35; }
 </style>
