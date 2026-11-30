@@ -53,8 +53,8 @@
       <q-input
         v-model="sessionSearch"
         outlined dense clearable bg-color="surface"
-        placeholder="Colaborador em sessão ativa..."
-        style="max-width:280px;"
+        placeholder="Buscar sessão..."
+        style="max-width:220px;"
         @keyup.enter="searchActiveSessions"
       >
         <template #prepend><q-icon name="manage_search" /></template>
