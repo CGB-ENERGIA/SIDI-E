@@ -493,6 +493,8 @@
             <q-input v-model="rankingTo"   type="date" label="Até" outlined dense bg-color="surface" style="width:160px;" />
             <q-btn unelevated color="teal" label="Buscar" icon="search"
               :loading="rankingLoading" @click="loadRanking" style="border-radius:8px;" />
+            <q-toggle v-model="rankingUteis" label="Apenas dias úteis" color="teal"
+              @update:model-value="loadRanking" />
             <q-space />
             <q-btn-toggle
               v-model="rankingOrder" dense unelevated
@@ -1739,12 +1741,13 @@ async function load () {
 }
 
 // ── Ranking por Dia ───────────────────────────────────
-const showRanking   = ref(false)
-const rankingFrom   = ref('')
-const rankingTo     = ref('')
+const showRanking    = ref(false)
+const rankingFrom    = ref('')
+const rankingTo      = ref('')
 const rankingLoading = ref(false)
-const rankingRows   = ref([])
-const rankingOrder  = ref('asc')
+const rankingRows    = ref([])
+const rankingOrder   = ref('asc')
+const rankingUteis   = ref(true)
 
 function openRanking () {
   // padrão: últimos 30 dias
@@ -1795,9 +1798,12 @@ async function loadRanking () {
     const cur   = new Date(rankingFrom.value)
     const toD   = new Date(rankingTo.value)
     while (cur <= toD) {
-      const iso = cur.toISOString().slice(0, 10)
-      const abriram = byDay[iso] ? byDay[iso].size : 0
-      rows.push({ data: iso, abriram, total, pct: Math.round(abriram / total * 100) })
+      const dow = cur.getDay() // 0=dom, 6=sab
+      if (!rankingUteis.value || (dow !== 0 && dow !== 6)) {
+        const iso = cur.toISOString().slice(0, 10)
+        const abriram = byDay[iso] ? byDay[iso].size : 0
+        rows.push({ data: iso, abriram, total, pct: Math.round(abriram / total * 100) })
+      }
       cur.setDate(cur.getDate() + 1)
     }
 
