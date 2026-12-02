@@ -537,7 +537,9 @@
             </thead>
             <tbody>
               <tr v-for="(row, i) in rankingRows" :key="row.data"
-                :class="row.pct < 50 ? 'row-danger' : row.pct < 80 ? 'row-warn' : 'row-ok'">
+                :class="['rank-row', row.pct < 50 ? 'row-danger' : row.pct < 80 ? 'row-warn' : 'row-ok']"
+                tabindex="0" title="Ver equipes sem atividade"
+                @click="openIdleTeams(row)" @keydown.enter="openIdleTeams(row)">
                 <td class="rank-pos">{{ i + 1 }}</td>
                 <td class="rank-date">{{ formatDateBR(row.data) }}</td>
                 <td class="rank-num">{{ row.abriram }}</td>
@@ -559,6 +561,41 @@
           </table>
           </template>
         </q-card-section>
+
+        <q-separator />
+        <q-card-actions align="right" class="q-pa-md">
+          <q-btn flat label="Fechar" v-close-popup />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
+
+    <!-- ── Dialog: Equipes sem atividade no dia ──────────── -->
+    <q-dialog v-model="showIdle">
+      <q-card style="width:620px; max-width:94vw; border-radius:16px;">
+        <q-card-section class="q-pb-sm">
+          <div class="text-h6 text-weight-bold flex items-center q-gutter-sm">
+            <q-icon name="hourglass_empty" color="orange-7" />
+            <span>Sem atividade em {{ idleDate ? formatDateBR(idleDate) : '' }}</span>
+          </div>
+          <div class="text-caption text-grey-5 q-mt-xs">
+            {{ idleTeams.length }} {{ idleTeams.length === 1 ? 'equipe abriu' : 'equipes abriram' }} turno e não registraram serviço
+          </div>
+        </q-card-section>
+        <q-separator />
+
+        <q-list separator style="max-height:60vh; overflow-y:auto;">
+          <q-item v-for="team in idleTeams" :key="team.id">
+            <q-item-section side>
+              <q-badge color="orange-8" class="q-pa-xs">{{ team.prefixo }}</q-badge>
+            </q-item-section>
+            <q-item-section>
+              <q-item-label>{{ team.nome || '—' }}</q-item-label>
+              <q-item-label caption>
+                Supervisor: {{ team.supervisor || '—' }} · Coordenador: {{ team.coordenador || '—' }}
+              </q-item-label>
+            </q-item-section>
+          </q-item>
+        </q-list>
 
         <q-separator />
         <q-card-actions align="right" class="q-pa-md">
@@ -1832,6 +1869,7 @@ async function loadRanking () {
         rows.push({
           data: iso, abriram, comServico, total,
           semAtividade: temHistorico ? abriram - comServico : null,
+          idleIds: temHistorico ? [...(opened[iso] || [])].filter(id => !served[iso]?.has(id)) : [],
           pct: pctOf(abriram), pctServ: pctOf(comServico)
         })
       }
@@ -1844,6 +1882,27 @@ async function loadRanking () {
   } finally {
     rankingLoading.value = false
   }
+}
+
+const showIdle  = ref(false)
+const idleDate  = ref('')
+const idleTeams = ref([])
+
+function openIdleTeams (row) {
+  if (row.semAtividade == null) {
+    $q.notify({ type: 'info', message: 'Não há histórico de abertura de turno para essa data.' })
+    return
+  }
+  if (!row.semAtividade) {
+    $q.notify({ type: 'info', message: 'Nenhuma equipe ficou sem atividade nesse dia.' })
+    return
+  }
+  const ids = new Set(row.idleIds)
+  idleDate.value  = row.data
+  idleTeams.value = activeTeams.value
+    .filter(t => ids.has(t.id))
+    .sort((a, b) => a.prefixo.localeCompare(b.prefixo))
+  showIdle.value = true
 }
 
 function sortByOrder (rows) {
@@ -2275,6 +2334,8 @@ onUnmounted(() => {
 }
 .rank-bar-fill--open { opacity: 0.35; }
 .rank-idle { color: #f97316; font-weight: 700; }
+.rank-row  { cursor: pointer; }
+.rank-row:hover td, .rank-row:focus-visible td { background: color-mix(in oklab, var(--fg) 6%, transparent); }
 
 .rank-legend {
   display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center;
