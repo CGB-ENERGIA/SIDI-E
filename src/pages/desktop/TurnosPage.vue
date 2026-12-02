@@ -114,7 +114,7 @@
       <div class="kpi-card" style="cursor:default;">
         <div class="kpi-icon kpi-icon--amber"><q-icon name="percent" size="22px" /></div>
         <div class="kpi-body">
-          <div class="kpi-value" style="color:#f59e0b;">{{ taxaAbertura }}%</div>
+          <div class="kpi-value" style="color:#f59e0b;">{{ pctTexto(taxaAbertura) }}</div>
           <div class="kpi-label">Taxa de abertura</div>
         </div>
       </div>
@@ -126,6 +126,16 @@
         <div class="kpi-body">
           <div class="kpi-value" style="color:#ef4444;">{{ countSemTurno }}</div>
           <div class="kpi-label">Não abriram turno</div>
+        </div>
+      </div>
+
+      <!-- Justificadas -->
+      <div class="kpi-card" :class="{ 'kpi-card--active': statusFilter === 'justificado' }"
+        @click="statusFilter = statusFilter === 'justificado' ? null : 'justificado'">
+        <div class="kpi-icon kpi-icon--teal"><q-icon name="rate_review" size="22px" /></div>
+        <div class="kpi-body">
+          <div class="kpi-value" style="color:#14b8a6;">{{ countJustificado }}</div>
+          <div class="kpi-label">Justificadas</div>
         </div>
       </div>
 
@@ -172,6 +182,9 @@
             </span>
             <span class="mini-stat mini-stat--red q-ml-sm">
               <q-icon name="block" size="12px" /> {{ gerGroup.semTurno }} não iniciaram
+            </span>
+            <span v-if="gerGroup.justificado" class="mini-stat mini-stat--teal q-ml-sm">
+              <q-icon name="rate_review" size="12px" /> {{ gerGroup.justificado }} justificada{{ gerGroup.justificado !== 1 ? 's' : '' }}
             </span>
           </div>
         </div>
@@ -258,6 +271,7 @@
               >
                 {{ statusLabel(team.status) }}
                 <q-tooltip v-if="team.activeMembers.length">Clique para gerenciar colaboradores</q-tooltip>
+                <q-tooltip v-else-if="team.status === 'justificado'">{{ justificativas[team.id]?.motivo }}</q-tooltip>
               </q-chip>
 
               <!-- Botão gerenciar colaboradores (apenas em_turno) -->
@@ -271,9 +285,9 @@
                 <q-tooltip>Ver e remover colaboradores em turno ativo</q-tooltip>
               </q-btn>
 
-              <!-- Botão Justificar (apenas sem_turno + canJustify) -->
+              <!-- Botão Justificar (equipes sem turno + canJustify) -->
               <q-btn
-                v-if="team.status === 'sem_turno' && canJustify"
+                v-if="(team.status === 'sem_turno' || team.status === 'justificado') && canJustify"
                 unelevated dense
                 :icon="justificativas[team.id] ? 'edit_note' : 'rate_review'"
                 :color="justificativas[team.id] ? 'teal-8' : 'orange-9'"
@@ -286,16 +300,6 @@
                 </span>
                 <q-tooltip>{{ justificativas[team.id] ? justificativas[team.id].motivo : 'Registrar motivo de não abertura' }}</q-tooltip>
               </q-btn>
-
-              <!-- Badge de justificativa (leitura para não-autorizados) -->
-              <q-chip
-                v-else-if="team.status === 'sem_turno' && justificativas[team.id]"
-                dense size="sm" color="teal-9" text-color="white" icon="check_circle"
-                style="font-size:11px;"
-              >
-                Justificado
-                <q-tooltip>{{ justificativas[team.id].motivo }}</q-tooltip>
-              </q-chip>
             </div>
           </div>
         </div>
@@ -430,13 +434,16 @@
                 <div class="sp-stat__lbl">Não Abriram</div>
               </div>
             </div>
+            <div v-if="shareCountJust" class="sp-context">
+              {{ shareCountJust }} equipe{{ shareCountJust !== 1 ? 's justificadas' : ' justificada' }} (fora do cálculo da taxa)
+            </div>
 
             <!-- Barra de progresso -->
             <div class="sp-progress-wrap">
               <div class="sp-progress-bar">
-                <div class="sp-progress-fill" :style="`width:${shareTotalEquipes ? Math.round(shareCountAbriu / shareTotalEquipes * 100) : 0}%`" />
+                <div class="sp-progress-fill" :style="`width:${sharePct || 0}%`" />
               </div>
-              <span class="sp-progress-pct">{{ shareTotalEquipes ? Math.round(shareCountAbriu / shareTotalEquipes * 100) : 0 }}% abriram turno</span>
+              <span class="sp-progress-pct">{{ pctTexto(sharePct) }} abriram turno</span>
             </div>
 
             <!-- Grupos -->
@@ -447,12 +454,13 @@
                   <div class="sp-group__stats">
                     <span class="sp-gs--green">✓ {{ grp.abriu }}</span>
                     <span class="sp-gs--red">✗ {{ grp.nao }}</span>
+                    <span v-if="grp.just" class="sp-gs--teal">J {{ grp.just }}</span>
                   </div>
                 </div>
                 <div v-for="t in grp.teams.slice(0, 12)" :key="t.id" class="sp-team">
-                  <span class="sp-team__dot" :class="`sp-dot--${t.status === 'sem_turno' ? 'red' : 'green'}`" />
+                  <span class="sp-team__dot" :class="`sp-dot--${exportStyle(t.status).dot}`" />
                   <span class="sp-team__prefix">{{ t.prefixo }}</span>
-                  <span class="sp-team__status">{{ t.status === 'sem_turno' ? 'Não abriu' : t.status === 'em_turno' ? 'Em campo' : 'Encerrado' }}</span>
+                  <span class="sp-team__status">{{ exportStyle(t.status).label }}</span>
                 </div>
                 <div v-if="grp.teams.length > 12" class="sp-team sp-team--more">
                   + {{ grp.teams.length - 12 }} equipes
@@ -517,6 +525,7 @@
           <div class="rank-legend">
             <span><i class="rank-legend__swatch rank-legend__swatch--open" /> Abriram turno</span>
             <span><i class="rank-legend__swatch rank-legend__swatch--svc" /> Registraram serviço</span>
+            <span class="muted">Equipes justificadas ficam fora do cálculo das taxas</span>
             <span v-if="rankingLogStart" class="muted">
               "Sem atividade" disponível a partir de {{ formatDateBR(rankingLogStart) }}
             </span>
@@ -529,6 +538,7 @@
                 <th class="th-center">Abriram</th>
                 <th class="th-center">Com serviço</th>
                 <th class="th-center">Sem atividade</th>
+                <th class="th-center">Justif.</th>
                 <th class="th-center">Total</th>
                 <th style="width:180px;">Abertura × Serviço</th>
                 <th class="th-right">% Abert.</th>
@@ -547,6 +557,7 @@
                 <td class="rank-num" :class="{ 'rank-idle': row.semAtividade > 0, muted: row.semAtividade == null }">
                   {{ row.semAtividade == null ? '—' : row.semAtividade }}
                 </td>
+                <td class="rank-num" :class="{ muted: !row.justificadas }">{{ row.justificadas }}</td>
                 <td class="rank-num muted">{{ row.total }}</td>
                 <td>
                   <div class="rank-bar-wrap">
@@ -754,16 +765,22 @@ async function saveJustificativa () {
   }
 }
 
+const shareJustificadas = ref({})
+
+async function fetchJustificativas (date) {
+  const { data, error } = await supabase
+    .from('turnos_justificativas')
+    .select('team_id, motivo, created_by')
+    .eq('data', date)
+  if (error) throw error
+  const map = {}
+  for (const row of (data || [])) map[row.team_id] = { motivo: row.motivo, created_by: row.created_by }
+  return map
+}
+
 async function loadJustificativas (date) {
   try {
-    const { data, error } = await supabase
-      .from('turnos_justificativas')
-      .select('team_id, motivo, created_by')
-      .eq('data', date)
-    if (error) throw error
-    const map = {}
-    for (const row of (data || [])) map[row.team_id] = { motivo: row.motivo, created_by: row.created_by }
-    justificativas.value = map
+    justificativas.value = await fetchJustificativas(date)
   } catch {
     justificativas.value = {}
   }
@@ -913,16 +930,19 @@ async function loadShareData () {
       if (error) throw error
       shareActiveSessions.value = []
       shareServicesDay.value    = (data || []).map(r => ({ team_id: r.team_id }))
+      shareJustificadas.value   = {} // justificativa vale para um dia, não para intervalos
     } else {
       // Single day: fetch full service rows
       const start = inicioDiaBrasilia(from)
       const end   = fimDiaBrasilia(from)
-      const [sess, svc] = await Promise.all([
+      const [sess, svc, just] = await Promise.all([
         fetchAllRows(sessionsOfDay(from)),
-        fetchAllRows(servicesQuery(start, end))
+        fetchAllRows(servicesQuery(start, end)),
+        fetchJustificativas(from)
       ])
       shareActiveSessions.value = sess
       shareServicesDay.value    = svc
+      shareJustificadas.value   = just
     }
   } catch (e) {
     $q.notify({ type: 'negative', message: 'Erro ao carregar: ' + e.message })
@@ -996,19 +1016,36 @@ const gerentesList = computed(() => {
 
 // ── Status helpers ─────────────────────────────────────
 function statusLabel (s) {
-  if (s === 'em_turno')  return 'Em Campo'
-  if (s === 'encerrado') return 'Encerrado'
+  if (s === 'em_turno')    return 'Em Campo'
+  if (s === 'encerrado')   return 'Encerrado'
+  if (s === 'justificado') return 'Justificado'
   return 'Sem Turno'
 }
 function statusColor (s) {
-  if (s === 'em_turno')  return 'positive'
-  if (s === 'encerrado') return 'blue-grey'
+  if (s === 'em_turno')    return 'positive'
+  if (s === 'encerrado')   return 'blue-grey'
+  if (s === 'justificado') return 'teal-8'
   return 'negative'
 }
 function statusIcon (s) {
-  if (s === 'em_turno')  return 'login'
-  if (s === 'encerrado') return 'check_circle'
+  if (s === 'em_turno')    return 'login'
+  if (s === 'encerrado')   return 'check_circle'
+  if (s === 'justificado') return 'rate_review'
   return 'block'
+}
+
+const abriuTurno = s => s === 'em_turno' || s === 'encerrado'
+
+// Equipes justificadas saem do cálculo da taxa; sem base de cálculo retorna null
+const pctAbertura = (abriu, total, justificadas) =>
+  total > justificadas ? Math.round(abriu / (total - justificadas) * 100) : null
+const pctTexto = pct => pct == null ? '—' : `${pct}%`
+
+// Cores e textos usados na prévia e nas imagens do WhatsApp
+const exportStyle = s => {
+  if (s === 'justificado') return { color: '#14b8a6', bg: 'rgba(20,184,166,0.08)', label: 'Justificado', dot: 'teal' }
+  if (s === 'sem_turno')   return { color: '#ef4444', bg: 'rgba(239,68,68,0.06)', label: 'Não Abriu', dot: 'red' }
+  return { color: '#22c55e', bg: 'rgba(34,197,94,0.07)', label: s === 'em_turno' ? 'Em Campo' : 'Encerrado', dot: 'green' }
 }
 
 function initials (nome) {
@@ -1078,6 +1115,7 @@ const allTeamsEnriched = computed(() =>
     let status
     if (isActive) status = 'em_turno'
     else if (hadActivity) status = 'encerrado'
+    else if (justificativas.value[team.id]) status = 'justificado'
     else status = 'sem_turno'
 
     return {
@@ -1095,8 +1133,9 @@ const allTeamsEnriched = computed(() =>
 const filteredTeams = computed(() => {
   const q = search.value.trim().toLowerCase()
   return allTeamsEnriched.value.filter(t => {
-    if (statusFilter.value === 'abriu' && t.status === 'sem_turno') return false
+    if (statusFilter.value === 'abriu' && !abriuTurno(t.status)) return false
     if (statusFilter.value === 'sem_turno' && t.status !== 'sem_turno') return false
+    if (statusFilter.value === 'justificado' && t.status !== 'justificado') return false
     if (statusFilter.value === 'sem_atividade' && !(t.status === 'em_turno' && t.servicosCount === 0)) return false
     if (filterBase.value && t.base !== filterBase.value) return false
     if (filterProcesso.value && t.processo !== filterProcesso.value) return false
@@ -1117,7 +1156,8 @@ const countEmTurno    = computed(() => filteredTeams.value.filter(t => t.status 
 const countEncerrado  = computed(() => filteredTeams.value.filter(t => t.status === 'encerrado').length)
 const countSemTurno   = computed(() => filteredTeams.value.filter(t => t.status === 'sem_turno').length)
 const countAbriu      = computed(() => countEmTurno.value + countEncerrado.value)
-const taxaAbertura    = computed(() => totalEquipes.value ? Math.round(countAbriu.value / totalEquipes.value * 100) : 0)
+const countJustificado = computed(() => filteredTeams.value.filter(t => t.status === 'justificado').length)
+const taxaAbertura    = computed(() => pctAbertura(countAbriu.value, totalEquipes.value, countJustificado.value))
 const countSemAtividade = computed(() => filteredTeams.value.filter(t => t.status === 'em_turno' && t.servicosCount === 0).length)
 
 // ── Agrupamento Gerência → Coordenador ───────────────
@@ -1126,13 +1166,14 @@ const groupedTeams = computed(() => {
   for (const t of filteredTeams.value) {
     const ger = t.gerencia || ''
     const coord = t.coordenador || ''
-    if (!gerMap[ger]) gerMap[ger] = { gerencia: ger, coordenadores: {}, total: 0, emTurno: 0, encerrado: 0, semTurno: 0 }
+    if (!gerMap[ger]) gerMap[ger] = { gerencia: ger, coordenadores: {}, total: 0, emTurno: 0, encerrado: 0, semTurno: 0, justificado: 0 }
     if (!gerMap[ger].coordenadores[coord]) gerMap[ger].coordenadores[coord] = { coordenador: coord, teams: [] }
     gerMap[ger].coordenadores[coord].teams.push(t)
     gerMap[ger].total++
     if (t.status === 'em_turno')  gerMap[ger].emTurno++
     if (t.status === 'encerrado') gerMap[ger].encerrado++
     if (t.status === 'sem_turno') gerMap[ger].semTurno++
+    if (t.status === 'justificado') gerMap[ger].justificado++
   }
   return Object.values(gerMap)
     .sort((a, b) => a.gerencia.localeCompare(b.gerencia))
@@ -1160,6 +1201,7 @@ const shareTeamsEnriched = computed(() => {
     let status
     if (isActive) status = 'em_turno'
     else if (hadActivity) status = 'encerrado'
+    else if (shareJustificadas.value[team.id]) status = 'justificado'
     else status = 'sem_turno'
     return { ...team, status }
   })
@@ -1167,7 +1209,7 @@ const shareTeamsEnriched = computed(() => {
 
 const shareTeamsFiltered = computed(() => {
   const sf = shareStatusFilter.value
-  if (sf === 'abriu')     return shareTeamsEnriched.value.filter(t => t.status !== 'sem_turno')
+  if (sf === 'abriu')     return shareTeamsEnriched.value.filter(t => abriuTurno(t.status))
   if (sf === 'sem_turno') return shareTeamsEnriched.value.filter(t => t.status === 'sem_turno')
   return shareTeamsEnriched.value
 })
@@ -1177,25 +1219,30 @@ const shareGroups = computed(() => {
   const map = {}
   for (const t of shareTeamsFiltered.value) {
     const grpKey = t[key] || `Sem ${key}`
-    if (!map[grpKey]) map[grpKey] = { label: grpKey, teams: [], abriu: 0, nao: 0 }
+    if (!map[grpKey]) map[grpKey] = { label: grpKey, teams: [], abriu: 0, nao: 0, just: 0 }
     map[grpKey].teams.push(t)
-    if (t.status !== 'sem_turno') map[grpKey].abriu++
+    if (abriuTurno(t.status)) map[grpKey].abriu++
+    else if (t.status === 'justificado') map[grpKey].just++
     else map[grpKey].nao++
   }
   return Object.values(map).sort((a, b) => a.label.localeCompare(b.label))
 })
 
 const shareTotalEquipes  = computed(() => shareTeamsEnriched.value.length)
-const shareCountAbriu    = computed(() => shareTeamsEnriched.value.filter(t => t.status !== 'sem_turno').length)
+const shareCountAbriu    = computed(() => shareTeamsEnriched.value.filter(t => abriuTurno(t.status)).length)
 const shareCountSemTurno = computed(() => shareTeamsEnriched.value.filter(t => t.status === 'sem_turno').length)
+const shareCountJust     = computed(() => shareTeamsEnriched.value.filter(t => t.status === 'justificado').length)
+const sharePct           = computed(() => pctAbertura(shareCountAbriu.value, shareTotalEquipes.value, shareCountJust.value))
 
 async function downloadGroupQuick (label, teams) {
   generating.value = true
   try {
-    const abriramTeams = teams.filter(t => t.status !== 'sem_turno')
+    const abriramTeams = teams.filter(t => abriuTurno(t.status))
     const naoTeams     = teams.filter(t => t.status === 'sem_turno')
+    const justTeams    = teams.filter(t => t.status === 'justificado')
     const showAbriu    = abriramTeams.length > 0
     const showNao      = naoTeams.length > 0
+    const showJust     = justTeams.length > 0
 
     const dateStr = acumuladoMode.value
       ? (acumFrom.value && acumTo.value ? `${formatDateBR(acumFrom.value)} a ${formatDateBR(acumTo.value)}` : 'Acumulado Geral')
@@ -1214,12 +1261,14 @@ async function downloadGroupQuick (label, teams) {
     }
     const abriramGroups = mkProcGroups(abriramTeams)
     const naoGroups     = mkProcGroups(naoTeams)
+    const justGroups    = mkProcGroups(justTeams)
     const procH = (groups) => groups.length * PROC_H
     const secRows = (n, nProc) => SEC_H + (n > 0 ? n * ROW_H + nProc * PROC_H : ROW_H) + 16
 
     const H = 240 + statsH + 16
       + (showAbriu ? secRows(abriramTeams.length, abriramGroups.length) : 0)
       + (showNao   ? secRows(naoTeams.length,     naoGroups.length)     : 0)
+      + (showJust  ? secRows(justTeams.length,    justGroups.length)    : 0)
       + 60
 
     const canvas = document.createElement('canvas')
@@ -1241,10 +1290,12 @@ async function downloadGroupQuick (label, teams) {
 
     // Stats cards (1 when filtered, 3 when both)
     const statsY = 184
-    const cards = showAbriu && showNao
-      ? [['#94a3b8', teams.length, 'Total'], ['#22c55e', abriramTeams.length, 'Abriram Turno'], ['#ef4444', naoTeams.length, 'Não Abriram']]
-      : showAbriu ? [['#22c55e', abriramTeams.length, 'Abriram Turno']]
-                  : [['#ef4444', naoTeams.length, 'Não Abriram']]
+    const cards = [
+      showAbriu && ['#22c55e', abriramTeams.length, 'Abriram Turno'],
+      showNao   && ['#ef4444', naoTeams.length, 'Não Abriram'],
+      showJust  && ['#14b8a6', justTeams.length, 'Justificadas']
+    ].filter(Boolean)
+    if (cards.length > 1) cards.unshift(['#94a3b8', teams.length, 'Total'])
     const statW = cards.length === 1 ? 300 : cards.length === 2 ? 260 : 210
     const startX = (W - cards.length * statW + 10) / 2
     cards.forEach(([color, val, lbl], i) => {
@@ -1259,19 +1310,18 @@ async function downloadGroupQuick (label, teams) {
     let y = statsY + statsH + 16
 
     const drawRow = (t) => {
-      const opened = t.status !== 'sem_turno'
-      ctx.fillStyle = opened ? 'rgba(34,197,94,0.07)' : 'rgba(239,68,68,0.06)'
+      const st = exportStyle(t.status)
+      ctx.fillStyle = st.bg
       roundRect(ctx, PAD + 8, y, W - PAD * 2 - 16, ROW_H - 4, 8); ctx.fill()
-      ctx.beginPath(); ctx.arc(PAD + 30, y + (ROW_H - 4) / 2, 5, 0, Math.PI * 2); ctx.fillStyle = opened ? '#22c55e' : '#ef4444'; ctx.fill()
+      ctx.beginPath(); ctx.arc(PAD + 30, y + (ROW_H - 4) / 2, 5, 0, Math.PI * 2); ctx.fillStyle = st.color; ctx.fill()
       ctx.font = 'bold 13px Arial'; ctx.fillStyle = '#e2e8f0'; ctx.fillText(t.prefixo || '', PAD + 46, y + 25)
       const maxW = W - PAD * 2 - 180; ctx.font = '12px Arial'; ctx.fillStyle = '#94a3b8'
       let nome = t.nome || ''
       while (nome.length > 0 && ctx.measureText(nome).width > maxW) nome = nome.slice(0, -1)
       if (nome !== (t.nome || '')) nome += '…'
       ctx.fillText(nome, PAD + 160, y + 25)
-      const lbl2 = opened ? (t.status === 'em_turno' ? 'Em Campo' : 'Encerrado') : 'Não Abriu'
-      ctx.font = 'bold 12px Arial'; ctx.fillStyle = opened ? '#22c55e' : '#ef4444'; ctx.textAlign = 'right'
-      ctx.fillText(lbl2, W - PAD - 20, y + 25); ctx.textAlign = 'left'; y += ROW_H
+      ctx.font = 'bold 12px Arial'; ctx.fillStyle = st.color; ctx.textAlign = 'right'
+      ctx.fillText(st.label, W - PAD - 20, y + 25); ctx.textAlign = 'left'; y += ROW_H
     }
 
     const drawSec = (title, ts, color, bg2, procGroups) => {
@@ -1284,6 +1334,7 @@ async function downloadGroupQuick (label, teams) {
 
     if (showAbriu) drawSec(`✓  ABRIRAM TURNO  (${abriramTeams.length})`, abriramTeams, '#22c55e', 'rgba(34,197,94,0.13)', abriramGroups)
     if (showNao)   drawSec(`✗  NÃO ABRIRAM  (${naoTeams.length})`,     naoTeams,     '#ef4444', 'rgba(239,68,68,0.11)', naoGroups)
+    if (showJust)  drawSec(`JUSTIFICADAS  (${justTeams.length})`,      justTeams,    '#14b8a6', 'rgba(20,184,166,0.12)', justGroups)
 
     ctx.fillStyle = '#334155'; ctx.fillRect(PAD, H - 46, W - PAD * 2, 1)
     ctx.font = '13px Arial'; ctx.fillStyle = '#475569'; ctx.textAlign = 'center'; ctx.fillText('Gerado por SIDI-E · CGB ENERGIA', W / 2, H - 16); ctx.textAlign = 'left'
@@ -1313,24 +1364,22 @@ async function downloadImage () {
 
     for (let gi = 0; gi < groups.length; gi++) {
       const grp         = groups[gi]
-      const abriramTeams = grp.teams.filter(t => t.status !== 'sem_turno')
+      const abriramTeams = grp.teams.filter(t => abriuTurno(t.status))
       const naoTeams     = grp.teams.filter(t => t.status === 'sem_turno')
+      const justTeams    = grp.teams.filter(t => t.status === 'justificado')
 
       // Which sections to draw (skip empty ones)
       const showAbriu = abriramTeams.length > 0
       const showNao   = naoTeams.length   > 0
+      const showJust  = justTeams.length  > 0
 
-      // Stats cards: 3 when ambos visíveis, 1 quando só um tipo
-      const statsCards = []
-      if (showAbriu && showNao) {
-        statsCards.push(['#94a3b8', grp.teams.length, 'Total'],
-                        ['#22c55e', grp.abriu, 'Abriram Turno'],
-                        ['#ef4444', grp.nao,   'Não Abriram'])
-      } else if (showAbriu) {
-        statsCards.push(['#22c55e', grp.abriu, 'Abriram Turno'])
-      } else {
-        statsCards.push(['#ef4444', grp.nao, 'Não Abriram'])
-      }
+      // Um card por tipo presente, mais o total quando houver mais de um
+      const statsCards = [
+        showAbriu && ['#22c55e', grp.abriu, 'Abriram Turno'],
+        showNao   && ['#ef4444', grp.nao,   'Não Abriram'],
+        showJust  && ['#14b8a6', grp.just,  'Justificadas']
+      ].filter(Boolean)
+      if (statsCards.length > 1) statsCards.unshift(['#94a3b8', grp.teams.length, 'Total'])
 
       // Sub-agrupa por processo quando o agrupamento principal não é processo
       const PROC_H    = 30
@@ -1349,6 +1398,7 @@ async function downloadImage () {
       }
       const abriramGroups = procGroups(abriramTeams)
       const naoGroups     = procGroups(naoTeams)
+      const justGroups    = procGroups(justTeams)
       const procHeadersCount = (groups) => groups ? groups.length : 0
 
       // Calculate canvas height dynamically
@@ -1357,6 +1407,7 @@ async function downloadImage () {
       const H = 240 + statsH + 16
         + (showAbriu ? secRows(abriramTeams.length, procHeadersCount(abriramGroups)) : 0)
         + (showNao   ? secRows(naoTeams.length,     procHeadersCount(naoGroups))     : 0)
+        + (showJust  ? secRows(justTeams.length,    procHeadersCount(justGroups))    : 0)
         + 60
 
       const canvas = document.createElement('canvas')
@@ -1423,13 +1474,13 @@ async function downloadImage () {
       let y = statsY + statsH + 16
 
       const drawTeamRow = (t) => {
-        const opened = t.status !== 'sem_turno'
-        ctx.fillStyle = opened ? 'rgba(34,197,94,0.07)' : 'rgba(239,68,68,0.06)'
+        const st = exportStyle(t.status)
+        ctx.fillStyle = st.bg
         roundRect(ctx, PAD + 8, y, W - PAD * 2 - 16, ROW_H - 4, 8)
         ctx.fill()
         ctx.beginPath()
         ctx.arc(PAD + 30, y + (ROW_H - 4) / 2, 5, 0, Math.PI * 2)
-        ctx.fillStyle = opened ? '#22c55e' : '#ef4444'
+        ctx.fillStyle = st.color
         ctx.fill()
         ctx.font = 'bold 13px Arial'
         ctx.fillStyle = '#e2e8f0'
@@ -1441,11 +1492,10 @@ async function downloadImage () {
         while (nome.length > 0 && ctx.measureText(nome).width > maxW) nome = nome.slice(0, -1)
         if (nome !== (t.nome || '')) nome += '…'
         ctx.fillText(nome, PAD + 160, y + 25)
-        const lbl = opened ? (t.status === 'em_turno' ? 'Em Campo' : 'Encerrado') : 'Não Abriu'
         ctx.font = 'bold 12px Arial'
-        ctx.fillStyle = opened ? '#22c55e' : '#ef4444'
+        ctx.fillStyle = st.color
         ctx.textAlign = 'right'
-        ctx.fillText(lbl, W - PAD - 20, y + 25)
+        ctx.fillText(st.label, W - PAD - 20, y + 25)
         ctx.textAlign = 'left'
         y += ROW_H
       }
@@ -1496,6 +1546,12 @@ async function downloadImage () {
         drawSection(
           `✗  NÃO ABRIRAM  (${naoTeams.length})`,
           naoTeams, '#ef4444', 'rgba(239,68,68,0.11)', naoGroups
+        )
+      }
+      if (showJust) {
+        drawSection(
+          `JUSTIFICADAS  (${justTeams.length})`,
+          justTeams, '#14b8a6', 'rgba(20,184,166,0.12)', justGroups
         )
       }
 
@@ -1565,11 +1621,12 @@ async function downloadDonutChart () {
     }
 
     const PROCESSOS = ['GERE', 'GOMAN', 'GSTC']
+    const justDia = donutPeriod.value === 'date' ? justificativas.value : {}
     const procData = PROCESSOS.map(proc => {
       const ts    = activeTeams.value.filter(t => t.processo === proc)
       const abriu = ts.filter(t => abriuSet.has(t.id)).length
-      console.log(`[DonutChart] ${proc}: ${ts.length} equipes no store, ${abriu} com match no abriuSet`)
-      return { label: proc, total: ts.length, abriu, nao: ts.length - abriu, pct: ts.length ? Math.round(abriu / ts.length * 100) : 0 }
+      const just  = ts.filter(t => !abriuSet.has(t.id) && justDia[t.id]).length
+      return { label: proc, total: ts.length, abriu, just, nao: ts.length - abriu - just, pct: pctAbertura(abriu, ts.length, just) }
     })
 
     const date = periodLabel
@@ -1648,8 +1705,8 @@ async function downloadDonutChart () {
       ctx.stroke()
 
       // Green arc (opened)
-      if (p.abriu > 0 && p.total > 0) {
-        const endAngle = -Math.PI / 2 + 2 * Math.PI * (p.abriu / p.total)
+      if (p.abriu > 0) {
+        const endAngle = -Math.PI / 2 + 2 * Math.PI * (p.abriu / (p.total - p.just))
         ctx.beginPath()
         ctx.arc(cx, cy, DONUT_R - RING_W / 2, -Math.PI / 2, endAngle)
         ctx.strokeStyle = '#22c55e'
@@ -1665,7 +1722,7 @@ async function downloadDonutChart () {
       ctx.textAlign = 'center'
       ctx.font = `bold 54px Arial`
       ctx.fillStyle = '#f1f5f9'
-      ctx.fillText(`${p.pct}%`, cx, cy + 16)
+      ctx.fillText(pctTexto(p.pct), cx, cy + 16)
       ctx.font = '14px Arial'
       ctx.fillStyle = '#64748b'
       ctx.fillText('abriram turno', cx, cy + 36)
@@ -1673,12 +1730,14 @@ async function downloadDonutChart () {
 
       // Stat cards row below donut
       const cardsY = cy + DONUT_R + 22
-      const cardW  = (W - PAD * 2 - 24) / 3
-      ;[
+      const cards = [
         { val: p.total, lbl: 'Total de Equipes', color: '#94a3b8' },
         { val: p.abriu, lbl: 'Abriram Turno',    color: '#22c55e' },
         { val: p.nao,   lbl: 'Não Abriram',       color: '#ef4444' }
-      ].forEach((s, i) => {
+      ]
+      if (p.just) cards.push({ val: p.just, lbl: 'Justificadas', color: '#14b8a6' })
+      const cardW  = (W - PAD * 2 - 12 * (cards.length - 1)) / cards.length
+      cards.forEach((s, i) => {
         const cx2 = PAD + i * (cardW + 12)
         ctx.fillStyle = '#1e293b'
         roundRect(ctx, cx2, cardsY, cardW, 74, 12)
@@ -1826,18 +1885,20 @@ async function loadRanking () {
     const start = inicioDiaBrasilia(rankingFrom.value)
     const end   = fimDiaBrasilia(rankingTo.value)
 
-    const [svc, sess, log, firstLog] = await Promise.all([
+    const porDia = (tabela) => () => supabase.from(tabela).select('team_id, data')
+      .gte('data', rankingFrom.value).lte('data', rankingTo.value).order('data').order('team_id')
+    const [svc, sess, log, just, firstLog] = await Promise.all([
       fetchAllRows(servicesQuery(start, end)),
       fetchAllRows(sessionsQuery),
-      fetchAllRows(() => supabase.from('turnos_aberturas').select('team_id, data')
-        .gte('data', rankingFrom.value).lte('data', rankingTo.value).order('data').order('team_id')),
+      fetchAllRows(porDia('turnos_aberturas')),
+      fetchAllRows(porDia('turnos_justificativas')),
       supabase.from('turnos_aberturas').select('data').order('data').limit(1)
     ])
     if (firstLog.error) throw firstLog.error
     rankingLogStart.value = firstLog.data?.[0]?.data || null
 
     const activeIds = new Set(activeTeams.value.map(t => t.id))
-    const opened = {}, served = {}
+    const opened = {}, served = {}, justified = {}
     const add = (map, d, tid) => {
       if (!d || !activeIds.has(tid)) return
       ;(map[d] ??= new Set()).add(tid)
@@ -1849,12 +1910,12 @@ async function loadRanking () {
       add(opened, d, row.team_id)
     }
     for (const r of log) add(opened, r.data, r.team_id)
+    for (const r of just) add(justified, r.data, r.team_id)
     for (const s of sess) {
       if (s.data >= rankingFrom.value && s.data <= rankingTo.value) add(opened, s.data, s.team_id)
     }
 
-    const total = activeTeams.value.length || 1
-    const pctOf = n => Math.round(n / total * 100)
+    const total = activeTeams.value.length
     const rows  = []
     const cur   = new Date(rankingFrom.value + 'T12:00:00Z')
     const toD   = new Date(rankingTo.value + 'T12:00:00Z')
@@ -1864,10 +1925,13 @@ async function loadRanking () {
         const iso = cur.toISOString().slice(0, 10)
         const abriram    = opened[iso]?.size || 0
         const comServico = served[iso]?.size || 0
+        // Justificativa só vale para quem de fato não abriu o turno
+        const justificadas = [...(justified[iso] || [])].filter(id => !opened[iso]?.has(id)).length
+        const pctOf = n => pctAbertura(n, total, justificadas) ?? 0
         // Antes do histórico de aberturas existir, abrir sem registrar serviço não deixava rastro
         const temHistorico = rankingLogStart.value && iso >= rankingLogStart.value
         rows.push({
-          data: iso, abriram, comServico, total,
+          data: iso, abriram, comServico, justificadas, total,
           semAtividade: temHistorico ? abriram - comServico : null,
           idleIds: temHistorico ? [...(opened[iso] || [])].filter(id => !served[iso]?.has(id)) : [],
           pct: pctOf(abriram), pctServ: pctOf(comServico)
@@ -1953,7 +2017,7 @@ onUnmounted(() => {
 /* ── KPI cards ──────────────────────────────────────── */
 .kpi-row {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, 1fr);
   gap: 14px;
 }
 
@@ -1988,6 +2052,7 @@ onUnmounted(() => {
 .kpi-icon--teal    { background: rgba(20,184,166,0.18); color: #14b8a6; }
 .kpi-icon--amber   { background: rgba(245,158,11,0.18); color: #f59e0b; }
 .kpi-icon--red     { background: rgba(239,68,68,0.18);  color: #ef4444; }
+.kpi-icon--teal    { background: rgba(20,184,166,0.18); color: #14b8a6; }
 .kpi-icon--orange  { background: rgba(249,115,22,0.18); color: #f97316; }
 
 .kpi-value {
@@ -2053,6 +2118,7 @@ onUnmounted(() => {
 .mini-stat--teal  { color: #14b8a6; }
 .mini-stat--amber { color: #f59e0b; }
 .mini-stat--red   { color: #ef4444; }
+.mini-stat--teal  { color: #14b8a6; }
 
 .coord-header {
   display: flex;
@@ -2087,6 +2153,7 @@ onUnmounted(() => {
 .stripe--em_turno  { background: #22c55e; }
 .stripe--encerrado { background: #f59e0b; }
 .stripe--sem_turno { background: #374151; }
+.stripe--justificado { background: #14b8a6; }
 
 /* Team badge */
 .team-badge {
@@ -2101,6 +2168,7 @@ onUnmounted(() => {
 .team-badge--em_turno  { background: rgba(34,197,94,0.18);  color: #22c55e; }
 .team-badge--encerrado { background: rgba(245,158,11,0.18); color: #f59e0b; }
 .team-badge--sem_turno { background: rgba(55,65,81,0.5);    color: var(--muted-fg); }
+.team-badge--justificado { background: rgba(20,184,166,0.18); color: #14b8a6; }
 
 /* Team info */
 .team-info { min-width: 0; }
@@ -2263,6 +2331,7 @@ onUnmounted(() => {
 .sp-group__stats { display: flex; gap: 10px; font-size: 0.72rem; font-weight: 700; }
 .sp-gs--green { color: #22c55e; }
 .sp-gs--red   { color: #ef4444; }
+.sp-gs--teal  { color: #14b8a6; }
 
 .sp-team {
   display: flex;
@@ -2275,6 +2344,7 @@ onUnmounted(() => {
 .sp-team__dot  { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
 .sp-dot--green { background: #22c55e; }
 .sp-dot--red   { background: #ef4444; }
+.sp-dot--teal  { background: #14b8a6; }
 .sp-team__prefix { font-weight: 700; color: #e2e8f0; min-width: 110px; }
 .sp-team__status { color: #64748b; margin-left: auto; }
 .sp-team--more { color: #475569; font-style: italic; }
