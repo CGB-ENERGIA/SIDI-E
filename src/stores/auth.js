@@ -28,9 +28,8 @@ export const useAuthStore = defineStore('auth', () => {
   /** Único que pode gerenciar usuários e permissões em qualquer sistema */
   const isSuperAdmin = computed(() => {
     if (!desktopUser.value) return false
-    if (desktopUser.value.email === ADMIN_EMAIL) return true
-    if (String(desktopUser.value.user_metadata?.matricula || '') === '12690') return true
-    return false
+    // Só email: user_metadata pode ser editado pelo próprio usuário
+    return [ADMIN_EMAIL, '12690@portal.cgbenergia.internal'].includes(desktopUser.value.email)
   })
 
   /** Pode adicionar/editar registros, não gerencia equipes/usuários */

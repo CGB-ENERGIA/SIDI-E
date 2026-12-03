@@ -187,9 +187,17 @@
 import { ref, computed, onMounted } from 'vue'
 import { useQuasar } from 'quasar'
 import { useAuthStore } from 'src/stores/auth'
-import { supabase, supabaseAdmin } from 'src/services/supabase'
+import { supabase } from 'src/services/supabase'
 
-const adminClient = supabaseAdmin || supabase
+// As operações administrativas rodam na função sidi-users (servidor)
+async function callUsers (action, payload = {}) {
+  const { data, error } = await supabase.functions.invoke('sidi-users', { body: { action, ...payload } })
+  if (error) {
+    const detail = await error.context?.json?.().catch(() => null)
+    throw new Error(detail?.error || error.message)
+  }
+  return data
+}
 
 const $q = useQuasar()
 const authStore = useAuthStore()
@@ -218,10 +226,7 @@ function getRole (u) {
 async function changeRole (u, newRole) {
   savingRole.value = u.id
   try {
-    const { error } = await adminClient.auth.admin.updateUserById(u.id, {
-      app_metadata: { ...u.app_metadata, portal_role: newRole }
-    })
-    if (error) throw error
+    await callUsers('set_role', { id: u.id, role: newRole })
     u.app_metadata = { ...u.app_metadata, portal_role: newRole }
     $q.notify({ type: 'positive', message: `Papel de ${u.email} alterado para ${newRole}.` })
   } catch (e) {
@@ -268,8 +273,7 @@ async function loadUsers () {
     const allUsers = []
     let page = 1
     while (true) {
-      const { data, error } = await adminClient.auth.admin.listUsers({ page, perPage: 1000 })
-      if (error) throw error
+      const data = await callUsers('list', { page })
       const batch = data?.users || []
       allUsers.push(...batch)
       if (batch.length < 1000) break
@@ -304,16 +308,7 @@ function openDelete (u) {
 async function createUser () {
   saving.value = true
   try {
-    const { error } = await adminClient.auth.admin.createUser({
-      email: form.value.email.trim(),
-      password: form.value.password,
-      email_confirm: true,
-      user_metadata: {
-        nome: form.value.nome.trim(),
-        matricula: form.value.matricula.trim()
-      }
-    })
-    if (error) throw error
+    await callUsers('create', { ...form.value })
     $q.notify({ type: 'positive', message: `Usuário ${form.value.email} criado!` })
     showCreate.value = false
     await loadUsers()
@@ -327,11 +322,7 @@ async function createUser () {
 async function resetPassword () {
   saving.value = true
   try {
-    const { error } = await adminClient.auth.admin.updateUserById(
-      selectedUser.value.id,
-      { password: resetPwd.value }
-    )
-    if (error) throw error
+    await callUsers('reset_password', { id: selectedUser.value.id, password: resetPwd.value })
     $q.notify({ type: 'positive', message: 'Senha atualizada com sucesso!' })
     showReset.value = false
   } catch (e) {
@@ -344,8 +335,7 @@ async function resetPassword () {
 async function deleteUser () {
   saving.value = true
   try {
-    const { error } = await adminClient.auth.admin.deleteUser(selectedUser.value.id)
-    if (error) throw error
+    await callUsers('delete', { id: selectedUser.value.id })
     $q.notify({ type: 'positive', message: 'Usuário desativado.' })
     showDelete.value = false
     await loadUsers()
