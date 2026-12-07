@@ -47,7 +47,8 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function desktopLogout () {
-    await supabase.auth.signOut()
+    // encerra só este acesso: sem isso, sair aqui desconectava a pessoa do portal e de outros computadores
+    await supabase.auth.signOut({ scope: 'local' })
     desktopUser.value = null
   }
 
