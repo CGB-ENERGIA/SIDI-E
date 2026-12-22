@@ -720,8 +720,11 @@ const $q = useQuasar()
 
 // ── Justificativas ────────────────────────────────────
 const JUSTIFY_EMAIL = 'marcus.vinicius@cgbengenharia.com.br'
+// Supervisores são marcados como "editor" no portal
 const canJustify = computed(() =>
-  authStore.isSuperAdmin || authStore.desktopUser?.email === JUSTIFY_EMAIL
+  authStore.isSuperAdmin ||
+  authStore.desktopUser?.email === JUSTIFY_EMAIL ||
+  authStore.portalRole === 'editor'
 )
 
 const justificativas        = ref({})  // { [team_id]: { motivo, created_by } }
