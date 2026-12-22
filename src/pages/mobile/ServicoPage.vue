@@ -500,17 +500,22 @@ function openCamera (tipo) {
 }
 
 async function onPhotoCaptured (blob) {
-  // Persiste imediatamente no IndexedDB — sobrevive ao app ser encerrado pelo SO
-  const dbId = await offlineDB.savePhoto({
-    serviceId: draftId.value,
-    tipo: cameraTipo.value,
-    blob
-  })
-  const previewUrl = URL.createObjectURL(blob)
-  const map = { epi: epiPhotos, atividade: atividadePhotos, escada: escadaPhotos }
-  const target = map[cameraTipo.value] || atividadePhotos
-  target.value.push({ blob, previewUrl, dbId })
-  showCamera.value = false
+  try {
+    // Persiste imediatamente no IndexedDB — sobrevive ao app ser encerrado pelo SO
+    const dbId = await offlineDB.savePhoto({
+      serviceId: draftId.value,
+      tipo: cameraTipo.value,
+      blob
+    })
+    const previewUrl = URL.createObjectURL(blob)
+    const map = { epi: epiPhotos, atividade: atividadePhotos, escada: escadaPhotos }
+    const target = map[cameraTipo.value] || atividadePhotos
+    target.value.push({ blob, previewUrl, dbId })
+    showCamera.value = false
+  } catch (e) {
+    // Mantém a câmera aberta para o usuário refazer ou cancelar
+    $q.notify({ type: 'negative', message: 'Não foi possível salvar a foto. Tente novamente.' })
+  }
 }
 
 async function removePhoto (list, idx) {

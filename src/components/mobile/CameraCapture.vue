@@ -1,8 +1,13 @@
 <template>
   <div class="camera-overlay flex column">
     <!-- Header -->
-    <div class="flex items-center justify-between q-pa-md" style="background: rgba(0,0,0,0.7);">
-      <q-btn flat round icon="close" color="white" @click="$emit('cancel')" />
+    <div
+      class="flex items-center justify-between q-pa-md"
+      style="background: rgba(0,0,0,0.7); padding-top: max(16px, env(safe-area-inset-top));"
+    >
+      <div style="width: 96px;">
+        <q-btn flat dense no-caps icon="close" label="Cancelar" color="white" @click="$emit('cancel')" />
+      </div>
       <div class="text-white text-center">
         <div class="text-subtitle2 text-weight-bold">
           {{ tipo === 'epi' ? '📸 Foto de EPI' : '📸 Foto da Atividade' }}
@@ -11,13 +16,13 @@
           {{ tipo === 'epi' ? 'Mostre todos os equipamentos de segurança' : 'Registre a atividade em execução' }}
         </div>
       </div>
-      <div style="width: 40px;" /> <!-- spacer -->
+      <div style="width: 96px;" /> <!-- spacer -->
     </div>
 
     <!-- Video preview or captured image -->
     <div class="col relative-position flex items-center justify-center" style="background:#000;">
       <video
-        v-if="!capturedImage"
+        v-show="!capturedImage"
         ref="videoEl"
         autoplay
         playsinline
@@ -26,7 +31,7 @@
         style="object-fit: cover;"
       />
       <img
-        v-else
+        v-if="capturedImage"
         :src="capturedImage"
         class="fit"
         style="object-fit: contain;"
@@ -50,21 +55,42 @@
 
       <!-- Flash effect -->
       <div v-if="flashing" class="absolute-full bg-white" style="opacity: 0.8;" />
+
+      <!-- Câmera indisponível ao refazer a foto: não fecha, permite tentar de novo -->
+      <div
+        v-if="cameraError"
+        class="absolute-full flex column flex-center q-pa-lg text-center"
+        style="background:#000;"
+      >
+        <div class="text-white q-mb-md">Não foi possível abrir a câmera.</div>
+        <q-btn unelevated no-caps color="primary" icon="refresh" label="Tentar novamente" @click="reopenCamera" />
+      </div>
     </div>
 
     <!-- Controls -->
     <div
       class="flex items-center justify-around q-pa-lg"
-      style="background: rgba(0,0,0,0.85);"
+      style="background: rgba(0,0,0,0.85); padding-bottom: max(24px, env(safe-area-inset-bottom));"
     >
-      <!-- Switch camera -->
+      <!-- Switch camera / Refazer -->
       <q-btn
+        v-if="!capturedImage"
         flat round
         icon="flip_camera_ios"
         color="white"
         size="lg"
         @click="switchCamera"
-        :disable="!!capturedImage"
+        :disable="processing"
+      />
+      <q-btn
+        v-else
+        flat no-caps stack
+        icon="replay"
+        label="Refazer"
+        color="orange"
+        size="lg"
+        style="min-width: 72px;"
+        @click="retake"
       />
 
       <!-- Capture / Confirm -->
@@ -92,16 +118,7 @@
         </div>
       </div>
 
-      <!-- Retake -->
-      <q-btn
-        v-if="capturedImage"
-        flat round
-        icon="replay"
-        color="orange"
-        size="lg"
-        @click="retake"
-      />
-      <div v-else style="width:48px;" />
+      <div style="width:72px;" />
     </div>
 
     <!-- Hidden canvas -->
@@ -127,17 +144,42 @@ const capturedImage = ref(null)
 const capturedBlob = ref(null)
 const processing = ref(false)
 const flashing = ref(false)
+const cameraError = ref(false)
 
 let stream = null
 let facingMode = 'environment' // default: back camera
 
+const streamAtivo = () => !!stream && stream.getTracks().every(t => t.readyState === 'live')
+
 onMounted(async () => {
+  document.addEventListener('visibilitychange', onVisibility)
   await startCamera()
 })
 
 onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', onVisibility)
+  if (capturedImage.value) URL.revokeObjectURL(capturedImage.value)
   stopCamera()
 })
+
+// Ao minimizar o app o sistema encerra a câmera; ao voltar, reabre se ainda estiver na captura
+function onVisibility () {
+  if (document.visibilityState === 'visible' && !capturedImage.value && !streamAtivo()) reopenCamera()
+}
+
+async function reopenCamera () {
+  stopCamera()
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode, width: { ideal: 1920 }, height: { ideal: 1080 } },
+      audio: false
+    })
+    cameraError.value = false
+    if (videoEl.value) videoEl.value.srcObject = stream
+  } catch {
+    cameraError.value = true
+  }
+}
 
 async function startCamera (isSwitch = false) {
   stopCamera()
@@ -194,7 +236,7 @@ function getCoords () {
 }
 
 async function capture () {
-  if (!videoEl.value || !canvasEl.value) return
+  if (processing.value || !videoEl.value || !canvasEl.value || !videoEl.value.videoWidth) return
   processing.value = true
 
   // Flash effect
@@ -219,7 +261,8 @@ async function capture () {
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
   }
 
-  stopCamera()
+  // Congela a imagem e mantém a câmera aberta: refazer não precisa pedir a câmera de novo
+  video.pause()
 
   const coords = await coordsPromise
 
@@ -251,21 +294,29 @@ async function capture () {
     ctx.fillText(line, pad, canvas.height - boxH + pad + fontSize + i * lineH)
   })
 
-  capturedImage.value = canvas.toDataURL('image/jpeg', 0.85)
-
+  // A prévia só aparece com a foto pronta, para nunca confirmar uma foto vazia
   canvas.toBlob(blob => {
-    capturedBlob.value = blob
     processing.value = false
+    if (!blob) {
+      $q.notify({ type: 'negative', message: 'Não foi possível gerar a foto. Tente novamente.' })
+      video.play().catch(() => {})
+      return
+    }
+    capturedBlob.value = blob
+    capturedImage.value = URL.createObjectURL(blob)
   }, 'image/jpeg', 0.85)
 }
 
 function retake () {
+  if (capturedImage.value) URL.revokeObjectURL(capturedImage.value)
   capturedImage.value = null
   capturedBlob.value = null
-  startCamera()
+  if (streamAtivo()) videoEl.value?.play().catch(() => {})
+  else reopenCamera()
 }
 
 function confirm () {
+  if (!capturedBlob.value) return
   emit('captured', capturedBlob.value)
 }
 </script>
