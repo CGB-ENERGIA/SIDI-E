@@ -358,7 +358,7 @@ import { useAuthStore } from 'src/stores/auth'
 import { useEvidenceStore } from 'src/stores/evidence'
 import { useOnlineStore } from 'src/stores/online'
 import { supabase } from 'src/services/supabase'
-import { offlineDB } from 'src/services/localDB'
+import { offlineDB, isLostConnection } from 'src/services/localDB'
 import { useQuasar } from 'quasar'
 import CameraCapture from 'src/components/mobile/CameraCapture.vue'
 
@@ -556,7 +556,13 @@ async function saveService () {
     $q.notify({ type: 'positive', message: 'Serviço registrado com sucesso!' })
     router.replace('/m/home')
   } catch (e) {
-    $q.notify({ type: 'negative', message: 'Erro ao salvar: ' + e.message })
+    $q.notify({
+      type: 'negative',
+      message: isLostConnection(e)
+        ? 'O armazenamento do celular falhou. Feche e abra o app e toque em Salvar de novo: o rascunho e as fotos continuam guardados.'
+        : 'Erro ao salvar: ' + e.message,
+      timeout: 8000
+    })
   } finally {
     saving.value = false
   }

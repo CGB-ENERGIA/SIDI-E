@@ -285,3 +285,32 @@ export const offlineDB = {
     return db.syncQueue.update(id, { attempts: (item?.attempts || 0) + 1 })
   }
 }
+
+// O Safari do iOS derruba a conexão com o IndexedDB (app em segundo plano, pouca memória)
+// e pede para recarregar a página. Reabre o banco e repete a operação uma vez.
+export const isLostConnection = e =>
+  !!e && (e.name === 'UnknownError' || e.name === 'InvalidStateError' || e.name === 'DatabaseClosedError' ||
+    /Connection to Indexed Database server lost/i.test(e.message || ''))
+
+let reconnecting = null
+function reconnect () {
+  if (!reconnecting) {
+    reconnecting = (async () => {
+      try { db.close() } catch { /* já estava fechado */ }
+      await db.open()
+    })().finally(() => { reconnecting = null })
+  }
+  return reconnecting
+}
+
+for (const [name, fn] of Object.entries(offlineDB)) {
+  offlineDB[name] = async (...args) => {
+    try {
+      return await fn(...args)
+    } catch (e) {
+      if (!isLostConnection(e)) throw e
+      await reconnect()
+      return fn(...args)
+    }
+  }
+}
